@@ -2,13 +2,27 @@
 
 [日本語](README.md) · [Illustrated workbook (Japanese)](docs/workshop.md) · [CI](https://github.com/khrtz/blender-modeling-coach/actions/workflows/ci.yml) · [Releases](https://github.com/khrtz/blender-modeling-coach/releases)
 
+## Review your own mesh
+
+[Add-on ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/blender-modeling-coach-0.3.0-blender.zip) · [Practice bottle](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/review-practice.blend) · [Detailed guide (Japanese)](docs/review.md)
+
+![Three views of the sample bottle. Orange marks the reversed face.](docs/review.png)
+
+1. Install the ZIP from **Edit → Preferences → Add-ons → Install from Disk**. Select one mesh. Open **N → Modeling Coach → Review** and choose English. Optionally select a smaller area in Edit Mode.
+2. **Check** measures the base mesh offline. **AI review** sends your goal and measurements to local [Ollama](https://ollama.com/) on `127.0.0.1:11434`. Install a model with `ollama pull qwen3:8b` if needed. The CPU option saves VRAM. The optional `qwen3-vl:4b` model also receives three clay views of just this mesh.
+3. **Select here** locates a measured issue or a suggested design region. Inspect from another angle before trying the edit. Selection is blocked after geometry changes. Check again to see changed counts.
+
+On the bottle use **Closed**. Four edges border a reversed face. Select the target, hover the shell, press `L`, then `Shift+N` and check again. Expect **4 → 0**. No edits run automatically. Review uses local coordinates before modifiers and supports up to 250k elements of each type. It does not assess final materials or animated poses. Treat suggestions as hypotheses.
+
+## Learn modeling and cel shading
+
 Move a ring of vertices, smooth the form, then place a band of light. Eight editable exercises connect visual goals to modeling methods, topology, Blender controls and visual checks. The sidebar, lesson texts and CLI support English and Japanese.
 
 ![The editable hair cage with a highlighted ring, the smoothed silhouette and the final band of light](docs/hair-flow.png)
 
 ## First comparison
 
-[Add-on ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.2.0/blender-modeling-coach-0.2.0-blender.zip) · [Cel workbook](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.2.0/cel-look-workshop.blend) · [Modeling basics](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.2.0/modeling-workshop.blend)
+[Add-on ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/blender-modeling-coach-0.3.0-blender.zip) · [Cel workbook](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/cel-look-workshop.blend) · [Modeling basics](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/modeling-workshop.blend)
 
 1. In **Edit → Preferences → Add-ons → Install from Disk**, select the ZIP and enable Modeling Coach. The workbook was built and tested in Blender 5.1.2.
 2. Open the Cel workbook. In the viewport press `N`, open **Modeling Coach**, choose English and click **Restore comparison**. Use the top scene selector to switch studies.

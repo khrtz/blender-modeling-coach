@@ -2,6 +2,20 @@
 
 [English](README.en.md) · [全課題の図解](docs/workshop.md) · [CI](https://github.com/khrtz/blender-modeling-coach/actions/workflows/ci.yml) · [Releases](https://github.com/khrtz/blender-modeling-coach/releases)
 
+## 制作中のモデルを添削する
+
+[アドオン ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/blender-modeling-coach-0.3.0-blender.zip) · [添削用ボトル .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/review-practice.blend) · [操作ガイド](docs/review.md)
+
+![練習モデルの正面、右、斜めの投影。オレンジが修正箇所](docs/review.png)
+
+1. Blender の **編集 → プリファレンス → アドオン → ディスクからインストール** でアドオンZIPを有効にします。メッシュを選択し `N` → **Modeling Coach → 制作中のモデルを添削**。
+2. **形状検査** はオフラインで使えます。**AI 添削** では「口角を曲げるとしわが寄る」など目的を入力します。編集モードで気になる頂点を先に選択しておくと、その範囲も候補になります。
+3. **ここを選択** で該当する頂点を確認し、提案されたキー操作を試します。再検査で前回との件数差を確認できます。自動で形は変えません。
+
+AIにはこのPCの [Ollama](https://ollama.com/) を使います。標準の `qwen3:8b` は目的文と形状の測定データを読みます。モデルの準備、任意の画像モデル、検査範囲と制約は [添削ガイド](docs/review.md) にまとめました。
+
+## 造形とセルルックを練習する
+
 **この形はどこを動かすと変わる？**　Blender のサイドバーで、造形の目的から手法を選び、面の流れ、具体的な操作、結果の見方を練習できます。造形3課題とセルルック5課題。日本語と英語に対応しています。
 
 ![髪の房の編集用メッシュ、細分化した形、セルルックの光を加えた形](docs/hair-flow.png)
@@ -10,7 +24,7 @@
 
 ## 最初の5分
 
-[アドオン ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.2.0/blender-modeling-coach-0.2.0-blender.zip) · [セルルック練習帳 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.2.0/cel-look-workshop.blend) · [基礎造形 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.2.0/modeling-workshop.blend)
+[アドオン ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/blender-modeling-coach-0.3.0-blender.zip) · [セルルック練習帳 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/cel-look-workshop.blend) · [基礎造形 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/modeling-workshop.blend)
 
 1. Blender の **編集 → プリファレンス → アドオン** で右上のメニューから **ディスクからインストール** を選び、ZIP を展開せず指定して有効にします。配布ファイルの作成と検証には Blender 5.1.2 を使っています。
 2. セルルック練習帳を開き、3D画面で `N` → **Modeling Coach**。**比較画面に戻す** でカメラとレンダー表示をそろえます。上部のシーン一覧から課題を切り替えられます。
@@ -39,7 +53,7 @@
 
 **アドオンなしで見るとき**　練習帳で `F12` を押します。テキストエディターで `00 · Start` または各課題の `ja` を選ぶと操作を読めます。右の対象のマテリアルで緑色の値ノードを変更します。輪郭線のみ、胴の Ink モディファイアを調整します。
 
-顔の左は EEVEE 専用の Shader to RGB を使います。顔のパーツや網点は正面から観察する教材です。全周用の完成キャラクターや各作品のシェーダーを収録していません。外部リンクは自分で開いたときにのみ接続します。
+顔の左は EEVEE 専用の Shader to RGB を使います。顔のパーツや網点は正面から観察する教材です。全周用の完成キャラクターや各作品のシェーダーを収録していません。作品のリンクは自分で開いたときにのみ接続します。
 
 ## 基礎造形から始める
 

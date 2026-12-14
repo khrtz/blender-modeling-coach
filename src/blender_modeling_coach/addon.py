@@ -5,6 +5,7 @@ import bpy
 from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
+from . import review_ui
 from .lessons import LESSONS, PRACTICE, inspect_faces, lesson_text
 from .look_lessons import CONTROLS, REFERENCES, SOURCES
 from .studies import build_study
@@ -302,6 +303,7 @@ def draw_comparison(layout, scene, ja, width):
 
 
 class MC_PT_Coach(Panel):
+    bl_order = 1
     bl_label = "Modeling Coach"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
@@ -389,9 +391,11 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.mc_settings = PointerProperty(type=MCSettings)
+    review_ui.register()
 
 
 def unregister():
+    review_ui.unregister()
     del bpy.types.Scene.mc_settings
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)
