@@ -4,7 +4,7 @@
 
 ## 制作中のモデルを添削する
 
-[アドオン ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/blender-modeling-coach-0.3.0-blender.zip) · [添削用ボトル .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/review-practice.blend) · [操作ガイド](docs/review.md)
+[アドオン ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.4.0/blender-modeling-coach-0.4.0-blender.zip) · [添削用ボトル .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.4.0/review-practice.blend) · [操作ガイド](docs/review.md)
 
 ![練習モデルの正面、右、斜めの投影。オレンジが修正箇所](docs/review.png)
 
@@ -12,7 +12,7 @@
 2. **形状検査** はオフラインで使えます。**AI 添削** では「口角を曲げるとしわが寄る」など目的を入力します。編集モードで気になる頂点を先に選択しておくと、その範囲も候補になります。
 3. **ここを選択** で該当する頂点を確認し、提案されたキー操作を試します。再検査で前回との件数差を確認できます。自動で形は変えません。
 
-AIにはこのPCの [Ollama](https://ollama.com/) を使います。標準の `qwen3:8b` は目的文と形状の測定データを読みます。モデルの準備、任意の画像モデル、検査範囲と制約は [添削ガイド](docs/review.md) にまとめました。
+標準はローカルの [Ollama](https://ollama.com/) と `qwen3-vl:4b-instruct`。三方向の図と参考画像を比較できます。練習ボトルで **形・比率 → 参考画像と比較 → Coach · Bottle → 透過正面図の幅を測る** を試してください。**別シーンで比較** では、右の試作だけを0〜100%で動かせます。[操作と制約](docs/review.md)
 
 ## 造形とセルルックを練習する
 
@@ -24,7 +24,7 @@ AIにはこのPCの [Ollama](https://ollama.com/) を使います。標準の `q
 
 ## 最初の5分
 
-[アドオン ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/blender-modeling-coach-0.3.0-blender.zip) · [セルルック練習帳 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/cel-look-workshop.blend) · [基礎造形 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.3.0/modeling-workshop.blend)
+[アドオン ZIP](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.4.0/blender-modeling-coach-0.4.0-blender.zip) · [セルルック練習帳 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.4.0/cel-look-workshop.blend) · [基礎造形 .blend](https://github.com/khrtz/blender-modeling-coach/releases/download/v0.4.0/modeling-workshop.blend)
 
 1. Blender の **編集 → プリファレンス → アドオン** で右上のメニューから **ディスクからインストール** を選び、ZIP を展開せず指定して有効にします。配布ファイルの作成と検証には Blender 5.1.2 を使っています。
 2. セルルック練習帳を開き、3D画面で `N` → **Modeling Coach**。**比較画面に戻す** でカメラとレンダー表示をそろえます。上部のシーン一覧から課題を切り替えられます。

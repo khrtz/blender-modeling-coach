@@ -8,6 +8,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from struct import pack
 
+from .plans import instruction as instruction
+
 
 @dataclass(frozen=True)
 class Mesh:
@@ -209,6 +211,8 @@ def inspect_mesh(mesh: Mesh, mode="general", language="ja", focus=()):
     usage, balance, valence = Counter(), Counter(), Counter()
     used = set()
     for face in mesh.faces:
+        if len(face) < 3 or min(face) < 0 or max(face) >= len(pts):
+            raise ValueError("Invalid face indices")
         used.update(face)
         sides = list(zip(face, face[1:] + face[:1]))
         lengths = []
@@ -266,6 +270,8 @@ def inspect_mesh(mesh: Mesh, mode="general", language="ja", focus=()):
         return " ".join(f"{axis} {a:.0%}–{b:.0%}" for axis, (a, b) in zip("XYZ", box))
 
     selected = tuple(sorted(set(focus)))
+    if any(i < 0 or i >= len(pts) for i in selected):
+        raise ValueError("Invalid vertex selection")
     if selected:
         add(
             "S",
@@ -318,32 +324,47 @@ def inspect_mesh(mesh: Mesh, mode="general", language="ja", focus=()):
     return Review(mesh.fingerprint(), summary, targets)
 
 
-def ai_evidence(review):
+def ai_evidence(review, scope="auto", axis="any", matches=None):
+    """Choose targets before prompting. Never let an unrelated defect hide a silhouette request."""
+    if scope not in {"auto", "form", "repair"}:
+        raise ValueError("Unknown review scope")
     data = review.payload()
-    # Avoid filling a short repair queue with unrelated style experiments.
-    if any(t["id"].startswith(("S", "T")) for t in data["targets"]):
-        data["targets"] = [t for t in data["targets"] if not t["id"].startswith("R")]
-    # Keep the context small enough for local models. Blender keeps the full guide.
-    data["targets"] = data["targets"][:12]
+    targets = data["targets"]
+    issues = [t for t in targets if t["kind"] in GUIDES]
+    selection = [t for t in targets if t["kind"] == "selection"]
+    regions = [t for t in targets if t["kind"] == "region"]
+    if scope == "repair":
+        selected = issues
+    elif scope == "form":
+        selected = selection or regions
+    else:
+        selected = selection + issues or regions
+    constraints = {
+        "any": None,
+        "width": {"narrow", "widen"},
+        "depth": {"deepen", "flatten"},
+        "height": {"raise", "lower"},
+        "shift": {"left", "right", "forward", "back"},
+    }
+    allowed = constraints[axis]
+    if matches is not None:
+        by_id = {t["id"]: t for t in regions}
+        selected = []
+        for m in matches:
+            t = by_id[m.region]
+            t["allowed_edits"] = [m.edit]
+            t["width_over_height"] = {
+                "current": round(m.current, 4),
+                "reference": round(m.goal, 4),
+                "after": round(m.proposed, 4),
+            }
+            selected.append(t)
+    elif allowed and scope == "form":
+        for item in selected:
+            item["allowed_edits"] = [key for key in item["allowed_edits"] if key in allowed]
+        selected = [t for t in selected if t["allowed_edits"]]
+    data["scope"] = scope
+    data["targets"] = selected[:12]
     for item in data["targets"]:
         del item["possible_tool"], item["verify"]
     return data
-
-
-def instruction(review, row, language):
-    from .review_worker import EDITS
-
-    target = review.targets[row["target"]]
-    if row["edit"] not in target.allowed_edits:
-        raise ValueError("Invalid edit for this region")
-    if target.action:
-        return target.action
-    jp, en, keys = EDITS[row["edit"]]
-    ja = language == "ja"
-    if keys.startswith("G"):
-        sign = -1 if row["edit"] in ("left", "lower", "forward") else 1
-        distance = sign * 0.015 * max(review.summary["local_extent_xyz"])
-        keys += " " + f"{distance:.10f}".rstrip("0").rstrip(".")
-    if ja:
-        return f"{jp}案。座標系をグローバル、基点を中点にし、プロポーショナル編集をオフ。{keys} → Enter。"
-    return f"{en}. Use Global orientation, Median Point and proportional editing off. {keys} → Enter."

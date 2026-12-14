@@ -1,5 +1,6 @@
 """Blender bridge. Only the main thread reads bpy and changes selection."""
 
+import base64
 import json
 import subprocess
 import sys
@@ -15,12 +16,35 @@ from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, EnumProperty, PointerProperty, StringProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
-from .review import GUIDES, Mesh, Review, ai_evidence, inspect_mesh, instruction
+from . import preview
+from .plans import instruction
+from .projection import thumbnail
+from .review import GUIDES, Mesh, Review, ai_evidence, inspect_mesh
 from .review_worker import MODELS, VISION, checked
+from .silhouette import ROWS, alpha_profile, match_front
 
 
 class MCReviewOptions(PropertyGroup):
-    cpu: BoolProperty(default=True)
+    cpu: BoolProperty(default=False)
+    scope: EnumProperty(
+        items=(
+            ("auto", "自動 / Auto", ""),
+            ("form", "形・比率 / Form", "Shape, proportion and silhouette"),
+            ("repair", "面の問題 / Repair", "Measured topology problems only"),
+        )
+    )
+    axis: EnumProperty(
+        items=(
+            ("any", "おまかせ / Auto", ""),
+            ("width", "幅 / Width", ""),
+            ("depth", "奥行き / Depth", ""),
+            ("height", "高さ / Height", ""),
+            ("shift", "位置 / Position", ""),
+        )
+    )
+    measure: BoolProperty(default=False, options={"SKIP_SAVE"})
+    reference: PointerProperty(type=bpy.types.Image, options={"SKIP_SAVE"})
+    with_reference: BoolProperty(default=False, options={"SKIP_SAVE"})
     goal: StringProperty(name="Goal", maxlen=400, options={"SKIP_SAVE"})
     mode: EnumProperty(
         items=(
@@ -41,9 +65,13 @@ class Result:
     mode: str
     goal: str
     model: str
+    scope: str
+    reference: bool = False
     delta: list = field(default_factory=list)
     advice: list = field(default_factory=list)
     status: str = ""
+    targets: list = field(default_factory=list)
+    widths: list = field(default_factory=list)
 
 
 @dataclass
@@ -89,6 +117,21 @@ def unchanged(obj, result):
     return identity(obj) == result.identity and snapshot(obj).fingerprint() == result.review.fingerprint
 
 
+def reference_image(image, measure=False):
+    """Only a single user-selected Blender still. Never read a path or include its metadata."""
+    import numpy as np
+
+    if not image or image.source not in {"FILE", "GENERATED"} or image.type != "IMAGE":
+        raise ValueError("Select a still image / 静止画を選んでください")
+    width, height = image.size
+    if width <= 0 or height <= 0 or width * height > 16777216 or len(image.pixels) != 4 * width * height:
+        raise ValueError("Use a loaded RGBA still up to 16 MP / 画像を16MP以下で読み込んでください")
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    image_data = base64.b64encode(thumbnail(pixels, width, height)).decode("ascii")
+    return image_data, alpha_profile(pixels, width, height) if measure else None
+
+
 def analyze(context, with_ai):
     global RESULT
     obj = context.active_object
@@ -108,10 +151,35 @@ def analyze(context, with_ai):
         for key, (title, _, _) in GUIDES.items():
             if before.get(key, 0) != after.get(key, 0):
                 delta.append(f"{title[lang != 'ja']}   {before.get(key, 0)} → {after.get(key, 0)}")
-    RESULT = Result(identity(obj), review, lang, opts.mode, opts.goal, opts.model if with_ai else "", delta)
+    reference = bool(with_ai and opts.model == VISION and opts.with_reference)
+    RESULT = Result(
+        identity(obj),
+        review,
+        lang,
+        opts.mode,
+        opts.goal,
+        opts.model if with_ai else "",
+        opts.scope,
+        reference,
+        delta,
+    )
     if with_ai:
-        packet = {"model": opts.model, "review": ai_evidence(review), "goal": opts.goal, "language": lang}
-        packet["cpu"] = opts.cpu
+        packet = {"model": opts.model, "goal": opts.goal, "language": lang, "cpu": opts.cpu}
+        matches = None
+        if reference:
+            image, profile = reference_image(opts.reference, opts.measure and opts.scope == "form")
+            packet["reference"] = image
+            if profile:
+                current, matches = match_front(mesh, review, profile)
+                RESULT.widths = list(zip(current, profile))
+        evidence = ai_evidence(review, opts.scope, opts.axis, matches)
+        if not evidence["targets"]:
+            RESULT.status = (
+                "matched" if matches is not None else "clean" if opts.scope == "repair" else "axis"
+            )
+            return
+        RESULT.targets = evidence["targets"]
+        packet["review"] = evidence
         if opts.model == VISION:
             obj.data.calc_loop_triangles()
             packet["projection"] = {
@@ -171,16 +239,16 @@ def poll_job():
     if not JOB:
         return None
     if JOB.process.poll() is None:
-        if time.monotonic() - JOB.started < 210:
+        if time.monotonic() - JOB.started < 420:
             return 0.35
-        RESULT.status = "offline"
+        RESULT.status = "timeout"
     else:
         try:
             data = json.loads((Path(JOB.folder.name) / "out.json").read_text(encoding="utf8"))
             if "error" in data:
                 RESULT.status = data["error"]
             else:
-                RESULT.advice = checked(data, ai_evidence(RESULT.review)["targets"])
+                RESULT.advice = checked(data, RESULT.targets)
         except (OSError, ValueError, TypeError, KeyError):
             RESULT.status = "format"
     finish_job()
@@ -277,7 +345,48 @@ class MC_OT_Focus(Operator):
         return {"FINISHED"}
 
 
+class MC_OT_Trial(Operator):
+    bl_idname = "modeling_coach.trial"
+    bl_label = "別シーンで比較 / Preview in new scene"
+    bl_options = {"UNDO"}
+    target: StringProperty()
+
+    @classmethod
+    def poll(cls, context):
+        return RESULT is not None and valid_object(context) and context.window is not None and not JOB
+
+    def execute(self, context):
+        obj = context.active_object
+        if identity(obj) != RESULT.identity or self.target not in RESULT.review.targets:
+            return {"CANCELLED"}
+        row = next((r for r in RESULT.advice if r["target"] == self.target), None)
+        if preview.is_winding(RESULT.review, RESULT.review.targets[self.target]):
+            row = {"target": self.target, "edit": "inspect"}
+        if row is None:
+            return {"CANCELLED"}
+        try:
+            scene = preview.comparison(context.scene, snapshot(obj), RESULT.review, row, RESULT.lang)
+        except ValueError as exc:
+            self.report({"WARNING"}, str(exc))
+            return {"CANCELLED"}
+        context.window.scene = scene
+        if context.area and context.area.type == "VIEW_3D":
+            preview.show_pair(context.space_data, scene)
+        return {"FINISHED"}
+
+
 ERRORS = {
+    "matched": (
+        "幅の差を減らせる候補なし。全体の一致は未判定です。",
+        "No width trial improves this profile.",
+    ),
+    "axis": ("この方向の候補なし。選択範囲を広げてください。", "Try a wider selection."),
+    "clean": (
+        "該当箇所なし。形の相談は「形・比率」を選択。",
+        "No repair needed under these checks. Try Form.",
+    ),
+    "length": ("回答が途中で終了。目的を一つに絞ってください。", "Reply cut short. Try one goal."),
+    "timeout": ("時間切れ。CPUとGPUの設定を切り替えて再試行。", "Timed out. Try switching the CPU setting."),
     "offline": (
         "Ollama に接続できないか時間切れです。起動して再試行してください。",
         "Start Ollama or retry after a timeout.",
@@ -310,6 +419,12 @@ def focus_button(box, target, ja):
     ).target = target.code
 
 
+def trial_button(box, target, ja):
+    box.operator(
+        "modeling_coach.trial", text="別シーンで比較" if ja else "Compare in a new scene", icon="DUPLICATE"
+    ).target = target.code
+
+
 def draw_result(layout, result, width):
     review = result.review
     ja = result.lang == "ja"
@@ -317,12 +432,19 @@ def draw_result(layout, result, width):
     layout.label(text=f"{totals['vertices']} verts · {totals['faces']} faces")
     for text in result.delta:
         lines(layout, text, width, "FILE_REFRESH")
+    if result.widths:
+        box = layout.box()
+        lines(box, "全高に対する幅　現状 / 参考" if ja else "Width / height · Mesh vs ref", width)
+        for label, (a, b) in zip(("上", "中", "下") if ja else ROWS, result.widths):
+            box.label(text=f"{label}   {a:.1%}  /  {b:.1%}")
     if result.status:
         lines(layout, ERRORS.get(result.status, ERRORS["format"])[not ja], width, "ERROR")
         if result.status == "model":
             lines(layout, "ollama pull " + result.model, width)
     if result.advice:
         layout.label(text="AI · " + result.model, icon="LIGHT")
+        if result.reference:
+            layout.label(text="参考画像あり" if ja else "Reference included", icon="IMAGE_DATA")
         if result.goal:
             lines(layout, result.goal, width)
         for row in result.advice:
@@ -330,6 +452,8 @@ def draw_result(layout, result, width):
             box = layout.box()
             lines(box, target.evidence, width, "INFO")
             lines(box, row["why"], width, "QUESTION")
+            if row["edit"] != "inspect":
+                trial_button(box, target, ja)
             focus_button(box, target, ja)
             lines(box, instruction(review, row, result.lang), width, "RIGHTARROW")
             lines(box, row["check"], width, "CHECKMARK")
@@ -341,6 +465,8 @@ def draw_result(layout, result, width):
         box = layout.box()
         lines(box, target.evidence, width, "INFO")
         focus_button(box, target, ja)
+        if preview.is_winding(review, target):
+            trial_button(box, target, ja)
         lines(box, target.action, width, "RIGHTARROW")
         lines(box, target.check, width, "CHECKMARK")
 
@@ -360,6 +486,9 @@ class MC_PT_Review(Panel):
         )
         opts = context.window_manager.mc_review
         layout.prop(context.scene.mc_settings, "language", text="Language")
+        if context.scene.get("mc_original_scene") and "mc_change" in context.scene:
+            preview.draw_pair(layout, context.scene, ja)
+            return
         if JOB:
             layout.label(text="AI 添削中…" if ja else "Reviewing…", icon="TIME")
             layout.operator("modeling_coach.cancel_review")
@@ -376,14 +505,33 @@ class MC_PT_Review(Panel):
         block = layout.column()
         block.enabled = JOB is None
         block.prop(opts, "mode", text="用途" if ja else "Use")
+        block.prop(opts, "scope", text="添削対象" if ja else "Focus")
         block.prop(opts, "goal", text="作りたい形" if ja else "Goal")
         block.prop(opts, "model", text="Ollama")
+        if opts.model == VISION:
+            block.prop(opts, "with_reference", text="参考画像と比較" if ja else "Compare with reference")
+            if opts.with_reference:
+                block.template_ID(opts, "reference", open="image.open")
+                if opts.scope == "form":
+                    block.prop(opts, "measure", text="透過正面図の幅を測る" if ja else "Match alpha profile")
+                    if opts.measure:
+                        lines(
+                            block,
+                            "全体の幅を比較します。ローカル正面、背景透過、外周に余白が必要です。"
+                            if ja
+                            else "Full mesh. Front reference with alpha margins.",
+                            width,
+                        )
+        if opts.scope == "form" and not (opts.model == VISION and opts.with_reference and opts.measure):
+            block.prop(opts, "axis", text="変える方向" if ja else "Change")
         block.prop(opts, "cpu", text="CPUで処理（VRAM節約）" if ja else "Use CPU (save VRAM)")
         label = (
             ("形状の数値と三方向の図" if opts.model == VISION else "形状の数値")
             if ja
             else ("metrics and three clay views" if opts.model == VISION else "metrics")
         )
+        if opts.model == VISION and opts.with_reference:
+            label += "・参考画像" if ja else " and reference"
         lines(
             block,
             (label + "と目的をこのPCの Ollama で解析。")
@@ -398,7 +546,16 @@ class MC_PT_Review(Panel):
             draw_result(layout, RESULT, width)
 
 
-CLASSES = (MCReviewOptions, MC_OT_Inspect, MC_OT_Focus, MC_OT_CancelReview, MC_PT_Review)
+CLASSES = (
+    MCReviewOptions,
+    MC_OT_Inspect,
+    MC_OT_Focus,
+    MC_OT_CancelReview,
+    MC_OT_Trial,
+    preview.MC_OT_Mix,
+    preview.MC_OT_Return,
+    MC_PT_Review,
+)
 
 
 def register():

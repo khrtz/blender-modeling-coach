@@ -6,22 +6,16 @@ import json
 import sys
 from pathlib import Path
 
-MODELS = ("qwen3:8b", "qwen2.5:7b", "qwen3-vl:4b")
-VISION = "qwen3-vl:4b"
+if __name__ == "__main__" and not __package__:
+    # Blender runs this file via python -I. Resolve only the installed package's siblings.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    __package__ = Path(__file__).resolve().parent.name
 
+from .plans import EDITS  # noqa: E402
+from .projection import project as project  # noqa: E402
 
-EDITS = {
-    "narrow": ("左右の幅を少し絞る", "Narrow the width", "S X X 0.97"),
-    "widen": ("左右の幅を少し広げる", "Widen the form", "S X X 1.03"),
-    "deepen": ("奥行きを少し増やす", "Add depth", "S Y Y 1.03"),
-    "flatten": ("奥行きを少し抑える", "Reduce depth", "S Y Y 0.97"),
-    "raise": ("少し上げる", "Raise slightly", "G Z Z"),
-    "lower": ("少し下げる", "Lower slightly", "G Z Z"),
-    "left": ("少し左へ寄せる", "Move slightly left", "G X X"),
-    "right": ("少し右へ寄せる", "Move slightly right", "G X X"),
-    "forward": ("少し手前へ出す", "Bring slightly forward", "G Y Y"),
-    "back": ("少し奥へ引く", "Push slightly back", "G Y Y"),
-}
+MODELS = ("qwen3-vl:4b-instruct", "qwen3:8b", "qwen2.5:7b")
+VISION = "qwen3-vl:4b-instruct"
 
 
 def response_schema(ids, edits):
@@ -88,6 +82,8 @@ def request_body(packet):
         raise ValueError("Unsupported model")
     evidence = packet["review"]
     ids = [item["id"] for item in evidence["targets"]]
+    if not ids:
+        raise ValueError("No targets")
     vision = model == VISION
     language = "日本語。短く自然な日本語だけで答える。" if packet["language"] == "ja" else "English only."
     context = (
@@ -116,10 +112,14 @@ Open borders can be intentional. Respect purpose, e.g. thin tips on hair. Focus 
         "content": json.dumps({"goal": packet["goal"], **evidence}, ensure_ascii=False),
     }
     if vision:
-        context += "Image panels left to right: front with thirds, right side, oblique. Clay base mesh only."
+        context += " Image panels left to right: front with thirds, right side, oblique. Clay base mesh only."
         if packet["projection"].get("highlight"):
-            context += " Orange marks fully selected faces, if present."
+            context += " Orange marks selected vertices and faces."
         message["images"] = [base64.b64encode(project(**packet["projection"])).decode("ascii")]
+        if packet.get("reference"):
+            message["images"].append(packet["reference"])
+            context += " The second image is a style reference. Compare proportions, not surface color."
+        context += " For shape advice, cite a named view. Never infer normals from clay colors."
     else:
         context += "You only have measurements. Never claim to see rendering, silhouette details or colors."
     return {
@@ -128,10 +128,11 @@ Open borders can be intentional. Respect purpose, e.g. thin tips on hair. Focus 
         "format": response_schema(ids, {edit for t in evidence["targets"] for edit in t["allowed_edits"]}),
         "stream": False,
         **({"think": False} if model == "qwen3:8b" else {}),
-        "keep_alive": "45s",
+        "keep_alive": "2m",
         "options": {
+            "seed": 27,
             "temperature": 0.1,
-            "num_predict": 350,
+            "num_predict": 480,
             "num_ctx": 8192 if vision else 4096,
             **({"num_gpu": 0} if packet.get("cpu", False) else {}),
         },
@@ -141,103 +142,31 @@ Open borders can be intentional. Respect purpose, e.g. thin tips on hair. Focus 
 def infer(packet):
     body = request_body(packet)
     # Direct loopback, fixed allowlist, no proxies, browser credentials, cloud tags or redirects.
-    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=150)
+    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=330)
     try:
         conn.request("POST", "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
         response = conn.getresponse()
         if response.status != 200:
             raise ValueError("model" if response.status == 404 else "server")
         payload = json.loads(response.read(1000000))
+        if payload.get("done_reason") == "length":
+            raise ValueError("length")
     finally:
         conn.close()
     raw = json.loads(payload["message"]["content"])
     return checked(raw, packet["review"]["targets"])
 
 
-def project(points, triangles, size=384, highlight=()):
-    """Three orthographic depth-buffered clay views of only the supplied mesh, encoded as PNG."""
-    import struct
-    import zlib
-
-    import numpy as np
-
-    vertices = np.asarray(points, dtype=float)
-    faces = np.asarray(triangles, dtype=int)
-    tiles = []
-    for front, up in [((0, -1, 0), (0, 0, 1)), ((1, 0, 0), (0, 0, 1)), ((0.7, -1, 0.56), (0, 0, 1))]:
-        forward = np.asarray(front) / np.linalg.norm(front)
-        right = np.cross(up, forward)
-        right /= np.linalg.norm(right)
-        xyz = vertices @ np.stack((right, np.cross(right, forward), forward)).T
-        # Screen Y increases downwards.
-        scale = (size * 0.86) / max(1e-12, np.ptp(xyz[:, :2], axis=0).max())
-        xyz = (xyz - (xyz.max(0) + xyz.min(0)) / 2) * scale
-        xyz[:, :2] += size / 2
-        pixels = np.full((size, size, 3), [239, 242, 247], dtype=np.uint8)
-        depth = np.full((size, size), -np.inf)
-        tris = xyz[faces]
-        a, b, c = tris.transpose(1, 0, 2)
-        normals = np.cross(b - a, c - a)
-        normals /= np.maximum(1e-12, np.linalg.norm(normals, axis=1)[:, None])
-        normals[normals[:, 2] < 0] *= -1
-        shade = np.clip(0.53 + normals @ [-0.23, -0.32, 0.20], 0.14, 1)
-        colors = (shade[:, None] * [175, 201, 226]).astype(np.uint8)
-        if highlight:
-            selected = np.isin(faces, highlight).all(axis=1)
-            colors[selected] = (240, 92, 53)
-        low = np.ceil(tris.min(axis=1)[:, :2]).astype(int)
-        high = np.floor(tris.max(axis=1)[:, :2]).astype(int)
-        for i in np.flatnonzero((low <= high).all(axis=1)):
-            x0, y0 = low[i]
-            x1, y1 = high[i] + 1
-            p, q, r = tris[i]
-            u, v = q - p, r - p
-            det = u[0] * v[1] - u[1] * v[0]
-            if abs(det) < 1e-9:
-                continue
-            dx = np.arange(x0, x1) - p[0]
-            dy = np.arange(y0, y1)[:, None] - p[1]
-            s = (dx * v[1] - dy * v[0]) / det
-            t = (dy * u[0] - dx * u[1]) / det
-            z = p[2] + s * u[2] + t * v[2]
-            old = depth[y0:y1, x0:x1]
-            mask = (s >= -1e-7) & (t >= -1e-7) & (s + t <= 1.0000001) & (z > old)
-            old[mask] = z[mask]
-            pixels[y0:y1, x0:x1][mask] = colors[i]
-        if not tiles:
-            for axis in (0, 1):
-                for k in (1, 2):
-                    pos = round(xyz[:, axis].min() + k * np.ptp(xyz[:, axis]) / 3)
-                    if np.ptp(xyz[:, axis]) > 1:
-                        if axis == 0:
-                            pixels[::2, pos] = (221, 118, 73)
-                        else:
-                            pixels[pos, ::2] = (221, 118, 73)
-        pixels[:, 0] = (200, 205, 212)
-        tiles.append(pixels)
-    image = np.concatenate(tiles, axis=1)
-
-    def chunk(name, body):
-        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
-
-    header = struct.pack(">2I5B", size * 3, size, 8, 2, 0, 0, 0)
-    rows = b"".join(b"\0" + row.tobytes() for row in image)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(rows))
-        + chunk(b"IEND", b"")
-    )
-
-
 def main():
     try:
         packet = json.loads(Path(sys.argv[1]).read_text(encoding="utf8"))
         data = {"advice": infer(packet)}
-    except (TimeoutError, ConnectionError, OSError):
+    except TimeoutError:
+        data = {"error": "timeout"}
+    except (ConnectionError, OSError):
         data = {"error": "offline"}
     except ValueError as exc:
-        data = {"error": str(exc) if str(exc) in {"model", "server"} else "format"}
+        data = {"error": str(exc) if str(exc) in {"model", "server", "length"} else "format"}
     except Exception:
         data = {"error": "format"}
     Path(sys.argv[2]).write_text(json.dumps(data), encoding="utf8")

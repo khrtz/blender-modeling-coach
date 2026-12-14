@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blender-modeling-coach"
-version = "0.3.0"
+version = "0.4.0"
 description = "Explainable Blender modeling recipes with editable exercises and topology inspection."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -18,7 +18,7 @@ dependencies = []
 blender-modeling-coach = "blender_modeling_coach.cli:main"
 
 [project.optional-dependencies]
-test = ["pytest>=8,<10", "ruff>=0.11,<1"]
+test = ["numpy>=1.26", "pytest>=8,<10", "ruff>=0.11,<1"]
 
 [project.urls]
 Repository = "https://github.com/khrtz/blender-modeling-coach"
