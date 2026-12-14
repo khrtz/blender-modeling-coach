@@ -1,11 +1,12 @@
 from .lessons import LESSONS, MeshFacts, inspect_faces
+from .look_lessons import CONTROLS, REFERENCES, SOURCES
 
-__all__ = ["LESSONS", "MeshFacts", "inspect_faces"]
+__all__ = ["LESSONS", "CONTROLS", "REFERENCES", "SOURCES", "MeshFacts", "inspect_faces"]
 
 bl_info = {
     "name": "Modeling Coach",
     "author": "khrtz",
-    "version": (0, 1, 1),
+    "version": (0, 2, 0),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > Modeling Coach",
     "category": "Mesh",

@@ -2,10 +2,12 @@ from math import cos, pi, sin
 from textwrap import wrap
 
 import bpy
-from bpy.props import EnumProperty, IntProperty, PointerProperty
+from bpy.props import BoolProperty, EnumProperty, IntProperty, PointerProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
 from .lessons import LESSONS, PRACTICE, inspect_faces, lesson_text
+from .look_lessons import CONTROLS, REFERENCES, SOURCES
+from .studies import build_study
 
 
 def _material(name, rgb):
@@ -108,29 +110,132 @@ def practice(context, part, origin=None):
     return obj
 
 
+def _reset_step(settings, context):
+    settings.step = 0
+
+
+PARTS = (
+    ("hair", "髪の形 / Hair", "Curved locks"),
+    ("armor", "硬い殻 / Shell", "Rigid shell"),
+    ("mouth", "動く口 / Mouth", "Deforming loops"),
+    ("face", "顔の影 / Face", "Keep eyes readable"),
+    ("band", "髪の光 / Hair shine", "Group locks with a highlight"),
+    ("metal", "布と金属 / Materials", "Separate cloth and hardware"),
+    ("outline", "輪郭線 / Line weight", "Separate the body from the background"),
+    ("print", "網点 / Halftone", "Build midtones with dots"),
+)
+
+
 class MCSettings(PropertyGroup):
     language: EnumProperty(items=(("ja", "日本語", "Japanese"), ("en", "English", "English")))
-    part: EnumProperty(
-        items=(
-            ("hair", "髪 / Hair", "Curved locks"),
-            ("armor", "鎧 / Armor", "Rigid shell"),
-            ("mouth", "口 / Mouth", "Deforming loops"),
-        )
-    )
+    part: EnumProperty(items=PARTS, update=_reset_step)
     step: IntProperty(default=0, min=0, max=2)
+    details: BoolProperty(default=False)
+    sources: BoolProperty(default=False)
+
+
+def controls(scene):
+    """Return the live sockets/modifier for B even if the student selected another object."""
+    part = scene.get("mc_study")
+    if part not in CONTROLS:
+        return []
+    obj = next((item for item in scene.objects if item.get("mc_target") == "B"), None)
+    if obj is None or obj.type != "MESH":
+        return []
+    result = []
+    for spec in CONTROLS[part]:
+        if spec.name == "Ink":
+            mod = obj.modifiers.get("Ink")
+            if not mod or mod.type != "SOLIDIFY":
+                return []
+            result.append((spec, mod, "thickness"))
+        else:
+            mat = obj.data.materials[0] if obj.data.materials else None
+            tree = mat.node_tree if mat else None
+            node = tree.nodes.get(spec.name) if tree else None
+            if not node or node.type != "VALUE":
+                return []
+            result.append((spec, node.outputs[0], "default_value"))
+    return result
+
+
+def compare_view(space):
+    space.region_3d.view_perspective = "CAMERA"
+    space.region_3d.view_camera_zoom = 0
+    space.region_3d.view_camera_offset = (0, 0)
+    space.shading.type = "RENDERED"
+    space.shading.use_scene_lights_render = True
+    space.shading.use_scene_world_render = True
+    space.overlay.show_overlays = False
+
+
+class MC_OT_Compare(Operator):
+    bl_idname = "modeling_coach.compare"
+    bl_label = "Compare / 比較画面"
+    bl_description = "Toggle between the rendered camera and an editable solid view"
+    edit: BoolProperty(default=False)
+
+    @classmethod
+    def poll(cls, context):
+        return context.area and context.area.type == "VIEW_3D" and context.scene.camera is not None
+
+    def execute(self, context):
+        space = context.space_data
+        compare_view(space)
+        if self.edit:
+            space.shading.type = "SOLID"
+            space.shading.color_type = "MATERIAL"
+            space.overlay.show_overlays = True
+        return {"FINISHED"}
+
+
+class MC_OT_Adjust(Operator):
+    bl_idname = "modeling_coach.adjust"
+    bl_label = "Try value / 値を試す"
+    bl_options = {"UNDO"}
+    index: IntProperty(min=0)
+    choice: EnumProperty(items=(("low", "First", ""), ("default", "Default", ""), ("high", "Second", "")))
+
+    def execute(self, context):
+        items = controls(context.scene)
+        if self.index >= len(items):
+            return {"CANCELLED"}
+        spec, owner, prop = items[self.index]
+        setattr(owner, prop, getattr(spec, self.choice))
+        return {"FINISHED"}
 
 
 class MC_OT_Practice(Operator):
     bl_idname = "modeling_coach.practice"
     bl_label = "Create Practice Object / 練習台を作る"
     bl_options = {"UNDO"}
+    fresh: BoolProperty(default=False)
 
     @classmethod
     def poll(cls, context):
-        return context.mode == "OBJECT"
+        return context.mode == "OBJECT" and context.window is not None
 
     def execute(self, context):
-        practice(context, context.scene.mc_settings.part)
+        settings = context.scene.mc_settings
+        part, lang = settings.part, settings.language
+        if part in CONTROLS:
+            study = (
+                None
+                if self.fresh
+                else next((s for s in bpy.data.scenes if s.get("mc_study") == part and controls(s)), None)
+            )
+            if study is None:
+                study = build_study(part)
+            if context.scene.get("mc_study") in CONTROLS:
+                settings.part = context.scene["mc_study"]
+            if study.mc_settings.part != part:
+                study.mc_settings.part = part
+            study.mc_settings.language = lang
+            context.window.scene = study
+            if context.area and context.area.type == "VIEW_3D":
+                compare_view(context.space_data)
+        else:
+            practice(context, part)
         return {"FINISHED"}
 
 
@@ -147,6 +252,7 @@ class MC_OT_Guide(Operator):
         if context.area:
             context.area.type = "TEXT_EDITOR"
             context.area.spaces.active.text = text
+            context.area.spaces.active.show_word_wrap = True
         return {"FINISHED"}
 
 
@@ -159,8 +265,40 @@ class MC_OT_Wire(Operator):
         return context.object is not None and context.object.type in ("MESH", "CURVE")
 
     def execute(self, context):
+        if context.area and context.area.type == "VIEW_3D":
+            context.space_data.overlay.show_overlays = True
         context.object.show_wire = not context.object.show_wire
         return {"FINISHED"}
+
+
+def paragraph(box, label, width, icon="NONE"):
+    for i, line in enumerate(wrap(label, width=width)):
+        box.label(text=line, icon=icon if i == 0 else "BLANK1")
+
+
+def draw_comparison(layout, scene, ja, width):
+    box = layout.box()
+    box.label(text="左は見本・右を調整" if ja else "A · Reference    B · Edit")
+    items = controls(scene)
+    if not items:
+        box.label(text="練習台を作り直してください" if ja else "Rebuild this study", icon="ERROR")
+    for i, (spec, owner, prop) in enumerate(items):
+        box.label(text=spec.ja if ja else spec.en)
+        box.prop(owner, prop, text=spec.name)
+        row = box.row(align=True)
+        for choice in ("low", "default", "high"):
+            label = ("初期値" if ja else "Reset") if choice == "default" else f"{getattr(spec, choice):g}"
+            op = row.operator("modeling_coach.adjust", text=label)
+            op.index, op.choice = i, choice
+    box.operator(
+        "modeling_coach.compare", text="比較画面に戻す" if ja else "Restore comparison", icon="CAMERA_DATA"
+    )
+    box.operator(
+        "modeling_coach.compare", text="形を編集する表示" if ja else "Solid editing view", icon="MESH_DATA"
+    ).edit = True
+    box.operator(
+        "modeling_coach.practice", text="別シーンに新規作成" if ja else "Create fresh copy"
+    ).fresh = True
 
 
 class MC_PT_Coach(Panel):
@@ -172,27 +310,70 @@ class MC_PT_Coach(Panel):
     def draw(self, context):
         layout = self.layout
         config = context.scene.mc_settings
+        part, lang = config.part, config.language
+        lesson = LESSONS[part][lang]
+        ja = lang == "ja"
+        width = max(
+            10, int(context.region.width / context.preferences.system.ui_scale / (15 if ja else 8)) - 4
+        )
         layout.prop(config, "language", text="Language")
-        layout.prop(config, "part", text="Part / 部位")
-        layout.operator("modeling_coach.practice")
-        layout.operator("modeling_coach.guide")
-        lesson = LESSONS[config.part][config.language]
+        layout.prop(config, "part", text="目的" if ja else "Goal")
+        paragraph(layout, lesson.intent, width, "INFO")
+        layout.prop(
+            config,
+            "details",
+            text="手法と面の流れ" if ja else "Method and topology",
+            icon="TRIA_DOWN" if config.details else "TRIA_RIGHT",
+            emboss=False,
+        )
+        if config.details:
+            box = layout.box()
+            paragraph(box, lesson.choices, width, "TOOL_SETTINGS")
+            paragraph(box, lesson.topology, width, "MESH_GRID")
+        if part in CONTROLS:
+            if context.scene.get("mc_study") == part:
+                draw_comparison(layout, context.scene, ja, width)
+            else:
+                layout.operator(
+                    "modeling_coach.practice", text="比較シーンを開く" if ja else "Open comparison"
+                )
+        else:
+            layout.operator(
+                "modeling_coach.practice", text="練習台を作る" if ja else "Create practice object"
+            )
         stage = lesson.steps[config.step]
         box = layout.box()
-        box.prop(config, "step", text="Step (0–2)")
-        box.label(text=stage.title, icon="INFO")
-        width = 19 if config.language == "ja" else 28
-        for label, icon in (
-            (stage.tool, "TOOL_SETTINGS"),
-            (stage.reason, "QUESTION"),
-            (PRACTICE[lesson.title][config.step][0], "RIGHTARROW"),
-            (stage.check, "CHECKMARK"),
-        ):
-            for i, line in enumerate(wrap(label, width=width)):
-                box.label(text=line, icon=icon if i == 0 else "BLANK1")
-        layout.operator("modeling_coach.wire")
+        row = box.row(align=True)
+        for i in range(3):
+            op = row.operator("wm.context_set_int", text=str(i + 1), depress=config.step == i)
+            op.data_path = "scene.mc_settings.step"
+            op.value = i
+        paragraph(box, stage.title, width, "INFO")
+        paragraph(box, stage.tool, width, "TOOL_SETTINGS")
+        paragraph(box, stage.reason, width, "QUESTION")
+        for action in PRACTICE[lesson.title][config.step]:
+            paragraph(box, action, width, "RIGHTARROW")
+        paragraph(box, stage.check, width, "CHECKMARK")
+        if part in REFERENCES:
+            layout.prop(
+                config,
+                "sources",
+                text="観察資料を開く" if ja else "Reference prompts",
+                icon="TRIA_DOWN" if config.sources else "TRIA_RIGHT",
+                emboss=False,
+            )
+            if config.sources:
+                for name, jp, en in REFERENCES[part]:
+                    box = layout.box()
+                    paragraph(box, jp if ja else en, width)
+                    box.operator("wm.url_open", text=name, icon="URL").url = SOURCES[name]
+        layout.operator("modeling_coach.guide", text="手順を読む" if ja else "Open full guide")
+        layout.operator("modeling_coach.wire", text="ワイヤー表示切替" if ja else "Toggle wire")
         obj = context.object
         if obj is not None and obj.type == "MESH" and context.mode == "OBJECT":
+            if len(obj.data.polygons) > 50000:
+                layout.label(text=f"Faces {len(obj.data.polygons):,}")
+                return
             facts = inspect_faces(face.vertices for face in obj.data.polygons)
             box = layout.box()
             box.label(text="Base mesh / 編集元")
@@ -201,7 +382,7 @@ class MC_PT_Coach(Panel):
             box.label(text=f"Edges shared by 3+ faces {facts.edges_with_more_than_two_faces}")
 
 
-CLASSES = (MCSettings, MC_OT_Practice, MC_OT_Guide, MC_OT_Wire, MC_PT_Coach)
+CLASSES = (MCSettings, MC_OT_Compare, MC_OT_Adjust, MC_OT_Practice, MC_OT_Guide, MC_OT_Wire, MC_PT_Coach)
 
 
 def register():

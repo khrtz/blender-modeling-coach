@@ -4,6 +4,8 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from .look_lessons import REFERENCES, SOURCES, add_studies
+
 
 @dataclass(frozen=True)
 class Step:
@@ -276,6 +278,9 @@ PRACTICE = {
 }
 
 
+add_studies(LESSONS, PRACTICE, Lesson, Step)
+
+
 @dataclass(frozen=True)
 class MeshFacts:
     faces: int
@@ -304,4 +309,11 @@ def lesson_text(lesson: Lesson) -> str:
     for i, step in enumerate(lesson.steps):
         actions = "\n".join(f"  {j}. {action}" for j, action in enumerate(PRACTICE[lesson.title][i], 1))
         parts.append(f"{i + 1}. {step.title}\n{step.tool}\n{step.reason}\n{actions}\n{step.check}")
+    for part, refs in REFERENCES.items():
+        for lang, candidate in LESSONS[part].items():
+            if candidate == lesson:
+                parts.append("観察資料" if lang == "ja" else "Observation prompts")
+                parts.extend(
+                    f"{name} · {ja if lang == 'ja' else en}\n{SOURCES[name]}" for name, ja, en in refs
+                )
     return "\n\n".join(parts) + "\n"
