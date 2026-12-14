@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "blender-modeling-coach"
+version = "0.1.0"
+description = "Explainable Blender modeling recipes with editable exercises and topology inspection."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "khrtz" }]
+keywords = ["blender","modeling","topology","education","python"]
+dependencies = []
+
+[project.scripts]
+blender-modeling-coach = "blender_modeling_coach.cli:main"
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10", "ruff>=0.11,<1"]
+
+[project.urls]
+Repository = "https://github.com/khrtz/blender-modeling-coach"
+Issues = "https://github.com/khrtz/blender-modeling-coach/issues"
+Releases = "https://github.com/khrtz/blender-modeling-coach/releases"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/examples", "/tests", "/docs", "/README.md", "/README.en.md", "/LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
