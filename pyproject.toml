@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blender-modeling-coach"
-version = "0.1.0"
+version = "0.1.1"
 description = "Explainable Blender modeling recipes with editable exercises and topology inspection."
 readme = "README.md"
 requires-python = ">=3.10"

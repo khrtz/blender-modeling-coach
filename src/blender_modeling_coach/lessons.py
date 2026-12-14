@@ -188,6 +188,94 @@ LESSONS = {
 }
 
 
+PRACTICE = {
+    "前髪・横髪": (
+        (
+            "曲線を選択し、Tab で編集モード。根元・中間・毛先の点を一つずつ G で動かす。",
+            "テンキー1と3を切り替え、正面と横で流れを確かめる。",
+        ),
+        (
+            "緑のカーブアイコン → Geometry → Bevel → Depth で房全体の太さを変える。",
+            "編集モードで毛先の点だけを選び、Alt+S でその点の半径を小さくする。",
+        ),
+        (
+            "オブジェクトモードで Shift+D、Esc の順に押し、同じ位置にコピーを置く。",
+            "コピーだけを Object → Convert → Mesh。面表示をオンにし、曲がり部の断面の輪を見比べる。",
+        ),
+    ),
+    "Bangs and side locks": (
+        (
+            "Select the curve, press Tab, and move a root, bend, or tip point with G.",
+            "Switch between Numpad 1 and 3 to inspect the path from the front and side.",
+        ),
+        (
+            "In Curve Data Properties use Geometry > Bevel > Depth to change the full lock width.",
+            "In Edit Mode select the tip and press Alt+S to reduce that point's radius.",
+        ),
+        (
+            "In Object Mode use Shift+D, then Esc, to keep a copy in the same position.",
+            "Convert only the copy with Object > Convert > Mesh and toggle its wire to inspect rings.",
+        ),
+    ),
+    "硬い肩当て": (
+        (
+            "レンチのモディファイア設定で、Solidify と Bevel の画面アイコンを切る。",
+            "Tab、2 で辺選択。外周の辺を選んで E で面を増やし、G で輪郭を合わせる。",
+        ),
+        (
+            "Tab でオブジェクトモードに戻して、Solidify の画面アイコンだけをオン。",
+            "Thickness を少しずつ上げ、内側と外側の変化を横から見る。",
+        ),
+        (
+            "Solidify の下にある Bevel の画面アイコンをオン。",
+            "Amount と Segments を一つずつ変え、輪郭を保ちながら縁に光が出る範囲を探す。",
+        ),
+    ),
+    "Rigid shoulder shell": (
+        (
+            "In Modifier Properties turn off the Solidify and Bevel viewport icons.",
+            "Press Tab then 2 for edge select. Pick an outer edge, press E, and adjust the outline with G.",
+        ),
+        (
+            "Return to Object Mode and enable only the Solidify viewport icon.",
+            "Raise Thickness gradually and inspect both sides of the rim from the side.",
+        ),
+        (
+            "Enable the Bevel viewport icon beneath Solidify in the modifier stack.",
+            "Change Amount and Segments separately, preserving the silhouette while picking up a highlight.",
+        ),
+    ),
+    "動く口まわり": (
+        (
+            "テンキー1で正面。Tab、2 で辺選択にして、口の穴を囲む内側の輪を見つける。",
+            "口角を一つだけ調べるときは 1 で頂点選択にして、その位置を確認する。",
+        ),
+        (
+            "2 で辺選択に戻し、輪の辺を Alt+左クリックして連続する辺を観察する。",
+            "唇の内側から頬に向かって、輪の間隔がどう変わるかをたどる。",
+        ),
+        (
+            "Tab でオブジェクトモード。緑の三角形 → Shape Keys → Open を選ぶ。",
+            "Value を 0 と 1 で往復し、面表示をオンにしたまま口角と唇の周囲を観察する。",
+        ),
+    ),
+    "A deforming mouth": (
+        (
+            "Use Numpad 1, then Tab and 2 for edge select. Locate the innermost ring around the opening.",
+            "Press 1 for vertex select if you want to inspect a single corner.",
+        ),
+        (
+            "Return to edge select with 2 and Alt-click an edge to follow a loop.",
+            "Trace how ring spacing changes from the lip edge out into the cheek.",
+        ),
+        (
+            "In Object Mode open Object Data Properties > Shape Keys and select Open.",
+            "Alternate Value between 0 and 1 with the wire visible and watch the corners and lip rings.",
+        ),
+    ),
+}
+
+
 @dataclass(frozen=True)
 class MeshFacts:
     faces: int
@@ -213,8 +301,7 @@ def inspect_faces(faces: Iterable[Sequence[int]]) -> MeshFacts:
 
 def lesson_text(lesson: Lesson) -> str:
     parts = [lesson.title, lesson.intent, lesson.choices, lesson.topology]
-    parts.extend(
-        f"{i}. {step.title}\n{step.tool}\n{step.reason}\n{step.check}"
-        for i, step in enumerate(lesson.steps, 1)
-    )
+    for i, step in enumerate(lesson.steps):
+        actions = "\n".join(f"  {j}. {action}" for j, action in enumerate(PRACTICE[lesson.title][i], 1))
+        parts.append(f"{i + 1}. {step.title}\n{step.tool}\n{step.reason}\n{actions}\n{step.check}")
     return "\n\n".join(parts) + "\n"

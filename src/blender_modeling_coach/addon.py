@@ -5,7 +5,7 @@ import bpy
 from bpy.props import EnumProperty, IntProperty, PointerProperty
 from bpy.types import Operator, Panel, PropertyGroup
 
-from .lessons import LESSONS, inspect_faces, lesson_text
+from .lessons import LESSONS, PRACTICE, inspect_faces, lesson_text
 
 
 def _material(name, rgb):
@@ -185,6 +185,7 @@ class MC_PT_Coach(Panel):
         for label, icon in (
             (stage.tool, "TOOL_SETTINGS"),
             (stage.reason, "QUESTION"),
+            (PRACTICE[lesson.title][config.step][0], "RIGHTARROW"),
             (stage.check, "CHECKMARK"),
         ):
             for i, line in enumerate(wrap(label, width=width)):

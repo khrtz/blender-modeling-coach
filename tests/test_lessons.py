@@ -1,7 +1,7 @@
 import pytest
 
 from blender_modeling_coach import LESSONS, inspect_faces
-from blender_modeling_coach.lessons import lesson_text
+from blender_modeling_coach.lessons import PRACTICE, lesson_text
 
 
 def test_both_languages_provide_reasons_actions_topology_and_checks():
@@ -15,6 +15,8 @@ def test_both_languages_provide_reasons_actions_topology_and_checks():
             assert all(
                 step.tool in notes and step.reason in notes and step.check in notes for step in lesson.steps
             )
+            assert all(len(actions) == 2 for actions in PRACTICE[lesson.title])
+            assert all(action in notes for actions in PRACTICE[lesson.title] for action in actions)
 
 
 def test_faces_counts_boundaries_and_overconnected_edges_without_grading():

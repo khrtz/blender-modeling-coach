@@ -5,7 +5,7 @@ __all__ = ["LESSONS", "MeshFacts", "inspect_faces"]
 bl_info = {
     "name": "Modeling Coach",
     "author": "khrtz",
-    "version": (0, 1, 0),
+    "version": (0, 1, 1),
     "blender": (4, 2, 0),
     "location": "View3D > Sidebar > Modeling Coach",
     "category": "Mesh",
